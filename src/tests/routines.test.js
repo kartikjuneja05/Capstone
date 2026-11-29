@@ -8,7 +8,7 @@ const profileFor=entries=>({version:3,measurements:Object.fromEntries(entries.ma
 test('six routines have known poses, alternating flags expand into separate holds',()=>{
  assert.equal(ROUTINES.length,6);assert.equal(Object.keys(POSES).length,13);
  for(const r of ROUTINES){for(const id of r.poseIds){assert.ok(POSES[id]);assert.equal(calibrationPlan(r).length,7);}const queue=routineQueue(r);assert.equal(queue.length,r.poseIds.reduce((sum,id)=>sum+(POSES[id].requiresBothSides?2:1),0));}
- assert.deepEqual(routineQueue(ROUTINES[0]).map(p=>p.side),['left','right','both']);
+ assert.deepEqual(routineQueue(ROUTINES[0]).map(p=>p.side),['left','right','both','both','left','right','left','right']);
 });
 test('shared profile is reused across every routine and skips exclude only dependent poses',()=>{
  assert.equal(eligibleQueue(ROUTINES[0],{version:3,measurements:{}}).allowed.length,0);
@@ -16,7 +16,7 @@ test('shared profile is reused across every routine and skips exclude only depen
  const complete=profileFor(Object.entries(values).flatMap(([id,v])=>['left','right'].map(side=>[`${id}:${side}`,v])));
  for(const r of ROUTINES)assert.equal(eligibleQueue(r,complete).allowed.length,routineQueue(r).length);
  const skipped=structuredClone(complete);delete skipped.measurements['squat:left'];
- assert.deepEqual(eligibleQueue(ROUTINES[0],skipped).allowed.map(p=>[p.poseId,p.side]),[['vrikshasana','right']]);
+ assert.deepEqual(eligibleQueue(ROUTINES[0],skipped).allowed.map(p=>[p.poseId,p.side]),[['vrikshasana','right'],['tadasana','both'],['trikonasana','left'],['trikonasana','right'],['hastottanasana','left'],['hastottanasana','right']]);
  const stale=structuredClone(complete);for(const m of Object.values(stale.measurements))m.measuredAt='2000-01-01';
  assert.equal(eligibleQueue(ROUTINES[0],stale).allowed.length,0);
  const legacy={...complete,version:2};assert.equal(eligibleQueue(ROUTINES[0],legacy).allowed.length,0);
