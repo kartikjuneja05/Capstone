@@ -10,7 +10,9 @@ export function openStore(path){
  CREATE TABLE IF NOT EXISTS auth_sessions(token TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id),expires INTEGER NOT NULL);
  CREATE TABLE IF NOT EXISTS profiles(user_id TEXT PRIMARY KEY REFERENCES users(id),data TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS practice_sessions(id TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id),created_at TEXT NOT NULL,data TEXT NOT NULL);
- CREATE INDEX IF NOT EXISTS practice_by_user ON practice_sessions(user_id,created_at);`);
+ CREATE INDEX IF NOT EXISTS practice_by_user ON practice_sessions(user_id,created_at);
+ CREATE TABLE IF NOT EXISTS rom_assessments(id TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id),created_at TEXT NOT NULL,data TEXT NOT NULL);
+ CREATE INDEX IF NOT EXISTS rom_assessments_by_user ON rom_assessments(user_id,created_at);`);
  const safe=u=>u?{id:u.id,email:u.email,name:u.name}:null;
  const dummySalt=randomBytes(16).toString('hex');
  return {
@@ -21,6 +23,15 @@ export function openStore(path){
   logout(token){if(token)db.prepare('DELETE FROM auth_sessions WHERE token=?').run(digest(token));},
   profile(userId){const row=db.prepare('SELECT data FROM profiles WHERE user_id=?').get(userId);return row?JSON.parse(row.data):{version:3,measurements:{}};},
   saveProfile(userId,profile){db.prepare('INSERT INTO profiles VALUES(?,?) ON CONFLICT(user_id) DO UPDATE SET data=excluded.data').run(userId,JSON.stringify(profile));},
+  saveROMAssessment(userId,id,profile){
+   const existing=db.prepare('SELECT user_id,created_at,data FROM rom_assessments WHERE id=?').get(id);
+   if(existing){if(existing.user_id!==userId)throw Object.assign(new Error('Invalid assessment identifier.'),{status:409});return {id,createdAt:existing.created_at,measurements:JSON.parse(existing.data)};}
+   const createdAt=new Date().toISOString(),measurements=profile.measurements;
+   db.prepare('INSERT INTO rom_assessments VALUES(?,?,?,?)').run(id,userId,createdAt,JSON.stringify(measurements));
+   db.prepare('DELETE FROM rom_assessments WHERE user_id=? AND id NOT IN (SELECT id FROM rom_assessments WHERE user_id=? ORDER BY created_at DESC,id DESC LIMIT 20)').run(userId,userId);
+   return {id,createdAt,measurements};
+  },
+  romHistory(userId){return db.prepare('SELECT id,created_at,data FROM rom_assessments WHERE user_id=? ORDER BY created_at DESC,id DESC LIMIT 20').all(userId).map(row=>({id:row.id,createdAt:row.created_at,measurements:JSON.parse(row.data)}));},
   savePractice(userId,entry){const existing=db.prepare('SELECT user_id FROM practice_sessions WHERE id=?').get(entry.id);if(existing){if(existing.user_id!==userId)throw Object.assign(new Error('Invalid session identifier.'),{status:409});return;}db.prepare('INSERT INTO practice_sessions VALUES(?,?,?,?)').run(entry.id,userId,new Date().toISOString(),JSON.stringify(entry));},
   history(userId){return db.prepare('SELECT created_at,data FROM practice_sessions WHERE user_id=? ORDER BY created_at DESC LIMIT 50').all(userId).map(row=>({...JSON.parse(row.data),createdAt:row.created_at}));},
   close(){db.close();}
