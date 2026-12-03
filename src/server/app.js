@@ -32,6 +32,12 @@ export function createApp(store,{origin='http://localhost:5173',production=false
    if(!user)return response(res,401,{error:'Please sign in to save your practice.'});
    if(pathname==='/api/profile'&&req.method==='GET')return response(res,200,store.profile(user.id));
    if(pathname==='/api/profile'&&req.method==='PUT'){const profile=await body(req);if(!validateProfile(profile))return response(res,400,{error:'Invalid calibration measurements.'});store.saveProfile(user.id,profile);return response(res,200,{ok:true});}
+   if(pathname==='/api/rom-assessments'&&req.method==='GET')return response(res,200,{assessments:store.romHistory(user.id)});
+   if(pathname==='/api/rom-assessments'&&req.method==='POST'){
+    const input=await body(req);
+    if(!/^[a-f0-9-]{36}$/.test(input?.id||'')||!validateProfile(input?.profile)||!Object.keys(input.profile.measurements).length)return response(res,400,{error:'A valid assessment ID and at least one recorded movement are required.'});
+    return response(res,201,{assessment:store.saveROMAssessment(user.id,input.id,input.profile)});
+   }
    if(pathname==='/api/sessions'&&req.method==='GET')return response(res,200,{sessions:store.history(user.id)});
    if(pathname==='/api/sessions'&&req.method==='POST'){const session=await body(req);if(!validPractice(session))return response(res,400,{error:'Invalid session summary.'});store.savePractice(user.id,session);return response(res,201,{ok:true});}
    response(res,404,{error:'Not found.'});
