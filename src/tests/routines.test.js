@@ -1,14 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {ROUTINES,POSES,calibrationPlan,routineQueue,eligibleQueue} from '../routines.js';
-import {recognize,evaluate,personalTarget,stableSample,extractFeatures,referenceDistance,calibrationShape} from '../evaluation.js';
-import {initialSession,advanceSession,finishEntry} from '../session-machine.js';
+import {recognize,evaluate,personalTarget,stableSample,extractFeatures,referenceDistance,calibrationShape,accuracyScores} from '../evaluation.js';
+import {initialSession,advanceSession,finishEntry,poseAccuracySummary} from '../session-machine.js';
 const poseFeatures=(changes={},otherChanges={})=>{const f={shoulder:180,elbow:180,hip:180,knee:180,torsoTilt:0,torsoElevation:90,legElevation:90,upright:true,wristToFace:1,wristToAnkle:2,ankleToOtherHip:1,wristAboveShoulder:true,heelAboveToe:.08,...changes};return {selected:f,bySide:{left:f,right:{...f,...otherChanges}},side:'left',view:'side',armSeparation:180};};
 const profileFor=entries=>({version:3,measurements:Object.fromEntries(entries.map(([key,values])=>[key,{values,measuredAt:new Date().toISOString()}]))});
 test('six routines have known poses, alternating flags expand into separate holds',()=>{
  assert.equal(ROUTINES.length,6);assert.equal(Object.keys(POSES).length,13);
  for(const r of ROUTINES){for(const id of r.poseIds){assert.ok(POSES[id]);assert.equal(calibrationPlan(r).length,7);}const queue=routineQueue(r);assert.equal(queue.length,r.poseIds.reduce((sum,id)=>sum+(POSES[id].requiresBothSides?2:1),0));}
- assert.deepEqual(routineQueue(ROUTINES[0]).map(p=>p.side),['left','right','both']);
+ assert.deepEqual(routineQueue(ROUTINES[0]).map(p=>p.side),['left','right','both','both','left','right','left','right']);
 });
 test('shared profile is reused across every routine and skips exclude only dependent poses',()=>{
  assert.equal(eligibleQueue(ROUTINES[0],{version:3,measurements:{}}).allowed.length,0);
@@ -16,7 +16,7 @@ test('shared profile is reused across every routine and skips exclude only depen
  const complete=profileFor(Object.entries(values).flatMap(([id,v])=>['left','right'].map(side=>[`${id}:${side}`,v])));
  for(const r of ROUTINES)assert.equal(eligibleQueue(r,complete).allowed.length,routineQueue(r).length);
  const skipped=structuredClone(complete);delete skipped.measurements['squat:left'];
- assert.deepEqual(eligibleQueue(ROUTINES[0],skipped).allowed.map(p=>[p.poseId,p.side]),[['vrikshasana','right']]);
+ assert.deepEqual(eligibleQueue(ROUTINES[0],skipped).allowed.map(p=>[p.poseId,p.side]),[['vrikshasana','right'],['tadasana','both'],['trikonasana','left'],['trikonasana','right'],['hastottanasana','left'],['hastottanasana','right']]);
  const stale=structuredClone(complete);for(const m of Object.values(stale.measurements))m.measuredAt='2000-01-01';
  assert.equal(eligibleQueue(ROUTINES[0],stale).allowed.length,0);
  const legacy={...complete,version:2};assert.equal(eligibleQueue(ROUTINES[0],legacy).allowed.length,0);
@@ -54,13 +54,34 @@ test('countdowns are 5-second preparation and 15-second rest with automatic next
  s=advanceSession(s,15);assert.equal(s.index,1);assert.equal(s.phase,'prepare');assert.equal(s.remaining,5);
  s=finishEntry(s);s=advanceSession(s,15);assert.equal(s.phase,'done');
 });
-test('wrong shape, tracking loss, bad alignment and pause do not consume a hold',()=>{
+test('wrong shape, tracking loss and pause do not consume a hold, but alignment feedback does not block it',()=>{
  let s={...initialSession([{poseId:'tadasana',side:'both'}],15),phase:'hold',remaining:15};
  s=advanceSession(s,.5,{visible:false});assert.equal(s.remaining,15);
  s=advanceSession(s,.5,{visible:true,recognized:false});assert.equal(s.remaining,15);
- s=advanceSession(s,.5,{visible:true,recognized:true,inRange:false});assert.equal(s.remaining,15);
+ s=advanceSession(s,.5,{visible:true,recognized:true,inRange:false});assert.equal(s.remaining,14.5);
  const paused={...s,paused:true};assert.equal(advanceSession(paused,10,{visible:true,recognized:true,inRange:true}),paused);
  s=advanceSession(s,2,{visible:false});assert.equal(s.phase,'recognize');
+});
+test('accuracy uses ideal angles, clamps at zero, and requires half of a completed hold to be sampled',()=>{
+ assert.deepEqual(accuracyScores([{value:90,ideal:180},{value:360,ideal:180},{value:15,ideal:null}]),[50,0]);
+ let s={...initialSession([{poseId:'tadasana',side:'both'}],10),phase:'hold',remaining:10};
+ s=advanceSession(s,4,{visible:true,recognized:true,inRange:true,accuracyScores:[80,100]});
+ s=advanceSession(s,6,{visible:true,recognized:true,inRange:true});
+ assert.equal(s.results[0].accuracy,null);
+ s={...initialSession([{poseId:'tadasana',side:'both'}],10),phase:'hold',remaining:10};
+ s=advanceSession(s,5,{visible:true,recognized:true,inRange:true,accuracyScores:[80,100]});
+ s=advanceSession(s,5,{visible:true,recognized:true,inRange:true,accuracyScores:[60,100]});
+ assert.equal(s.results[0].accuracy,85);
+});
+test('routine accuracy equally weights complete poses and excludes skipped or unscored poses',()=>{
+ const queue=[{poseId:'vrikshasana',side:'left'},{poseId:'vrikshasana',side:'right'},{poseId:'tadasana',side:'both'},{poseId:'vajrasana',side:'both'}];
+ const results=[
+  {poseId:'vrikshasana',side:'left',status:'completed',accuracy:80},{poseId:'vrikshasana',side:'right',status:'completed',accuracy:100},
+  {poseId:'tadasana',side:'both',status:'skipped',accuracy:null},{poseId:'vajrasana',side:'both',status:'completed',accuracy:null}
+ ];
+ const summary=poseAccuracySummary(queue,results);
+ assert.deepEqual(summary.poses.map(p=>[p.poseId,p.status,p.accuracy]),[['vrikshasana','scored',90],['tadasana','skipped',null],['vajrasana','unscored',null]]);
+ assert.equal(summary.accuracy,90);
 });
 
 test('aspect correction preserves pixel-space joint geometry',()=>{

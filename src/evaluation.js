@@ -1,18 +1,70 @@
 import {measurement} from './rom.js';
 import {angle} from './geometry.js';
+import catalog from './data/asana-reference.json' with {type:'json'};
 const IDS={left:{shoulder:11,elbow:13,wrist:15,hip:23,knee:25,ankle:27,heel:29,foot:31},right:{shoulder:12,elbow:14,wrist:16,hip:24,knee:26,ankle:28,heel:30,foot:32}};
+const RECOGNITION_FEATURES={
+ tadasana:['upright','torsoElevation'],vrikshasana:['upright','torsoElevation','ankleToOtherHip'],vajrasana:['torsoElevation'],
+ makarasana:['torsoElevation','wristToFace'],shavasana:['torsoElevation','legElevation','wristToFace'],
+ ardhashalabhasana:['torsoElevation','legElevation'],ardhahalasana:['torsoElevation','legElevation'],uttanapadasana:['torsoElevation','legElevation'],
+ niralamba_bhujangasana:['torsoElevation','legElevation','wristToFace'],trikonasana:['upright','torsoTilt','armSeparation'],
+ hastottanasana:['upright','torsoTilt','wristAboveShoulder'],paschimottanasana:['upright','legElevation'],
+ naukasana:['upright','torsoElevation','legElevation']
+};
+const EXTRA_POSE_FEATURES={tadasana:['heelAboveToe'],paschimottanasana:['elbow'],niralamba_bhujangasana:['wristToFace']};
+// Makarasana can be recognized from its prone trunk and folded-arm/head shape; a knee check is optional when visible.
+const OPTIONAL_POSE_ANGLES={makarasana:['knee']};
+const CALIBRATION_FEATURES={
+ arms_up:['upright','torsoTilt','shoulder','elbow','hip','knee'],wide_stance:['upright','torsoTilt','hipAbduction','knee'],
+ squat:['torsoElevation','hip','knee'],forward_fold:['hip','knee'],elbow_bend:['upright','elbow']
+};
+const FEATURE_POINTS={
+ hipAbduction:['hip','knee'],shoulder:['hip','shoulder','elbow'],elbow:['shoulder','elbow','wrist'],hip:['shoulder','hip','knee'],knee:['hip','knee','ankle'],
+ torsoTilt:['shoulder','hip'],torsoElevation:['shoulder','hip'],legElevation:['hip','ankle'],upright:['shoulder','hip','knee'],
+ wristToFace:['wrist','nose','shoulder','hip'],wristToAnkle:['wrist','ankle','shoulder','hip'],ankleToOtherHip:['ankle','other:hip','shoulder','hip'],
+ wristAboveShoulder:['wrist','shoulder'],heelAboveToe:['foot','heel','shoulder','hip'],armSeparation:['both:shoulder','both:elbow']
+};
 const degrees=(x,y)=>Math.atan2(Math.abs(y),Math.abs(x))*180/Math.PI;
 const dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
-export function extractFeatures(landmarks,width,height,view='side',side='left'){
+function angleFeature(name){
+ if(name==='armSeparation')return name;
+ if(name==='legElevation'||name==='raisedLegElevation')return 'legElevation';
+ if(name==='torsoTilt'||name==='torsoElevation')return name;
+ if(name==='shoulder'||name==='elbow'||name==='hip'||name.endsWith('Hip'))return name==='shoulder'||name==='elbow'?name:'hip';
+ if(name==='knee'||name.endsWith('Knee'))return 'knee';
+ return null;
+}
+function featureKeysFor(requirementId){
+ const pose=catalog.poses.find(item=>item.id===requirementId);
+ let features=[];
+ if(pose){
+  features=[...(RECOGNITION_FEATURES[requirementId]||[]),...(EXTRA_POSE_FEATURES[requirementId]||[])];
+  for(const [name,spec] of Object.entries(pose.idealAngles))if(spec.degrees!==null&&!(OPTIONAL_POSE_ANGLES[requirementId]||[]).includes(name)){const key=angleFeature(name);if(key)features.push(key);}
+ }else features=CALIBRATION_FEATURES[requirementId]||[];
+ return [...new Set(features)];
+}
+function requiredLandmarks(requirementId,view,side){
+ const features=featureKeysFor(requirementId);
+ const sides=view==='front'?['left','right']:[side],ids=new Set();
+ for(const s of sides){ids.add(IDS[s].shoulder);ids.add(IDS[s].hip);for(const feature of features)for(const dependency of FEATURE_POINTS[feature]||[]){
+  if(dependency.startsWith('both:')){const key=dependency.slice(5);ids.add(IDS.left[key]);ids.add(IDS.right[key]);}
+  else if(dependency.startsWith('other:'))ids.add(IDS[s==='left'?'right':'left'][dependency.slice(6)]);
+  else if(dependency==='nose')ids.add(0);else ids.add(IDS[s][dependency]);
+ }}
+ return {ids:[...ids].filter(Number.isFinite),features};
+}
+export function extractFeatures(landmarks,width,height,view='side',side='left',requirementId=null){
  if(!landmarks||landmarks.length<33)return {error:'Step into view so the camera can find your body.'};
  const sides=view==='front'?['left','right']:[side];
- const required=[0,...sides.flatMap(s=>Object.values(IDS[s]))];
- if(required.some(i=>(landmarks[i]?.visibility??0)<.6||(landmarks[i]?.presence??1)<.6))return {error:'Some joints are hidden. Adjust your position or camera for a clearer view.'};
- if(required.some(i=>landmarks[i].x<.01||landmarks[i].x>.99||landmarks[i].y<.01||landmarks[i].y>.99))return {error:'Move back a little. Keep your head, hands and feet fully inside the frame.'};
+ const requirements=requirementId?requiredLandmarks(requirementId,view,side):{ids:[0,...sides.flatMap(s=>Object.values(IDS[s]))],features:['shoulder','elbow','hip','knee']};
+ const required=requirements.ids;
  const points=landmarks.map(l=>({x:l.x*width,y:l.y*height}));
+ const torso=dist(points[IDS[side].shoulder],points[IDS[side].hip]);
+ if(required.some(i=>landmarks[i].x<.01||landmarks[i].x>.99||landmarks[i].y<.01||landmarks[i].y>.99))return {error:'Move into the camera area so the joints needed for this pose stay in frame.'};
+ if((landmarks[IDS[side].shoulder]?.visibility??0)>.3&&(landmarks[IDS[side].hip]?.visibility??0)>.3&&torso<height*.09)return {error:'You are a little far from the camera. Move closer while keeping the joints needed for this pose in frame.'};
+ if(required.some(i=>(landmarks[i]?.visibility??0)<.6||(landmarks[i]?.presence??1)<.6))return {error:'Some points needed for this pose are hidden. Adjust your position or camera; other joints may stay out of frame.'};
  const bySide={};
  for(const s of sides){const p=Object.fromEntries(Object.entries(IDS[s]).map(([key,i])=>[key,points[i]]));
- const length=dist(p.shoulder,p.hip);if(length<height*.065)return {error:'Move a little closer, keeping your whole body visible.'};
+ const length=dist(p.shoulder,p.hip);if(length<height*.09)return {error:'You are a little far from the camera. Move closer while keeping the joints needed for this pose in frame.'};
  const f={
   hipAbduction:degrees(p.knee.y-p.hip.y,p.knee.x-p.hip.x),
   shoulder:angle(p.hip,p.shoulder,p.elbow),elbow:angle(p.shoulder,p.elbow,p.wrist),hip:angle(p.shoulder,p.hip,p.knee),knee:angle(p.hip,p.knee,p.ankle),
@@ -28,19 +80,22 @@ export function extractFeatures(landmarks,width,height,view='side',side='left'){
   kneeHeight:p.knee.y/length,ankleHeight:p.ankle.y/length,
   bodyLength:length,
  };
- if(['shoulder','elbow','hip','knee'].some(k=>f[k]===null))return {error:'Hold still while your joints are located.'};
+ if(requirements.features.some(key=>key!=='armSeparation'&&(f[key]===null||f[key]===undefined||(typeof f[key]==='number'&&!Number.isFinite(f[key])))))return {error:'Hold still while the joints needed for this pose are located.'};
  bySide[s]=f;
  }
  const f=bySide[side]||bySide.left;
  const shoulderWidth=dist(points[11],points[12])/f.bodyLength;
- // Only check orientation when both shoulders are reliable; hidden shoulder uncertainty is expected side-on.
- if(landmarks[11].visibility>.65&&landmarks[12].visibility>.65){
+ // Treat the far shoulder as optional when framing a side view; use it only if it is actually on screen.
+ const shoulderInFrame=i=>landmarks[i].x>=.01&&landmarks[i].x<=.99&&landmarks[i].y>=.01&&landmarks[i].y<=.99;
+ if(landmarks[11].visibility>.65&&landmarks[12].visibility>.65&&shoulderInFrame(11)&&shoulderInFrame(12)){
   if(view==='front'&&shoulderWidth<.24)return {error:'Face the camera directly so both sides are visible.'};
   if(view==='side'&&Math.abs(points[11].x-points[12].x)/f.bodyLength>.7)return {error:'Turn sideways so the camera sees your profile.'};
  }
  let armSeparation=null;
  if(view==='front')armSeparation=angle({x:points[13].x-points[11].x,y:points[13].y-points[11].y},{x:0,y:0},{x:points[14].x-points[12].x,y:points[14].y-points[12].y});
- return {bySide,selected:f,points,view,side,armSeparation};
+ const usable=i=>landmarks[i]?.x>=.01&&landmarks[i]?.x<=.99&&landmarks[i]?.y>=.01&&landmarks[i]?.y<=.99&&(landmarks[i]?.visibility??0)>=.6&&(landmarks[i]?.presence??1)>=.6;
+ const availableAngles=['shoulder','elbow','hip','knee'].filter(key=>FEATURE_POINTS[key].every(name=>usable(IDS[side][name])));
+ return {bySide,selected:f,points,view,side,armSeparation,availableAngles};
 }
 // Broad recognition is intentionally independent of ideal alignment and personal ROM.
 export function recognize(poseId,features,activeSide='left'){
@@ -54,7 +109,7 @@ export function recognize(poseId,features,activeSide='left'){
   case 'tadasana':ok=standing&&f.knee>125&&f.shoulder>70;cue='Stand tall and lift both arms overhead.';break;
   case 'vrikshasana':ok=!!other&&other.upright&&f.torsoElevation>35&&f.knee<150&&other.knee>125&&f.ankleToOtherHip<1.25;cue=`Lift your ${activeSide} foot against the opposite inner leg and keep your torso upright.`;break;
   case 'vajrasana':ok=f.torsoElevation>55&&f.knee<110&&f.hip>35&&f.hip<135;cue='Sit gently on your folded legs with your spine upright.';break;
-  case 'makarasana':ok=flat&&f.knee>120&&f.elbow<145&&f.wristToFace<.95;cue='Rest on your stomach with your head on the cushion of your folded arms.';break;
+  case 'makarasana':ok=flat&&f.elbow<145&&f.wristToFace<.95;cue='Rest on your stomach with your head on the cushion of your folded arms.';break;
   case 'shavasana':ok=flat&&f.legElevation<20&&f.knee>125&&f.shoulder<65&&f.wristToFace>1;cue='Lie on your back with legs resting on the floor and arms relaxed beside you.';break;
   case 'ardhashalabhasana':ok=flat&&f.legElevation>5&&f.legElevation<65&&f.shoulder<65;cue=`Lie on your stomach and gently lift your ${activeSide} leg, leaving the other leg down.`;break;
   case 'ardhahalasana':case 'uttanapadasana':ok=flat&&f.legElevation>12&&f.shoulder<65&&f.hip<170;cue='Lie on your back and raise your straight legs together, keeping your head down.';break;
@@ -76,6 +131,7 @@ export function referenceDistance(live,reference){
  if(!reference||reference.error||live.error)return null;
  const a=live.selected,b=reference.selected;
  const keys=['shoulder','elbow','hip','knee'];
+ if(!keys.every(k=>live.availableAngles?.includes(k)&&reference.availableAngles?.includes(k)&&Number.isFinite(a[k])&&Number.isFinite(b[k])))return null;
  return keys.reduce((sum,k)=>sum+Math.abs(a[k]-b[k])/180,0)/keys.length;
 }
 export function stableSample(samples,keys){
@@ -126,6 +182,7 @@ export function evaluate(pose,features,profile,activeSide='left'){
  const sides=features.view==='front'?['left','right']:[features.side];
  for(const [name,spec] of Object.entries(pose.idealAngles)){
   if(spec.degrees===null)continue;
+  if((OPTIONAL_POSE_ANGLES[pose.id]||[]).includes(name)&&!features.availableAngles?.includes(angleFeature(name)))continue;
   let key=name;if(name==='supportingHip'||name==='restingHip')key='hip';if(name==='supportingKnee')key='knee';
   const apply=['supporting_leg','resting_leg'].includes(spec.appliesTo)?[activeSide==='left'?'right':'left']:sides;
   if(name==='armSeparation'){metrics.push({label:'Arm separation',value:features.armSeparation,target:180,ideal:180,ok:features.armSeparation!==null&&features.armSeparation>=160});continue;}
@@ -145,4 +202,14 @@ export function evaluate(pose,features,profile,activeSide='left'){
  if(pose.id==='tadasana')add('Heel lift visible',null,null,f.heelAboveToe>.015,'Lift your heels gently while keeping your balance.');
  const failed=metrics.find(m=>!m.ok),inRange=metrics.length>0&&!failed;
  return {inRange,metrics,cue:failed?.cue|| (inRange?'Your visible alignment is in range. Breathe naturally and hold comfortably.':'Hold still for a reliable measurement.'),coverage:'Visible alignment only. Floor contact, palm position, spinal curvature, pain and comfort are not fully measurable.'};
+}
+// Accuracy deliberately uses textbook ideals, never the user's comfortable-range target.
+// An ideal of zero cannot be the denominator in the supplied proportional formula, so it
+// uses the full possible interior-angle range as its fixed reference scale instead.
+export function accuracyScores(metrics){
+ return metrics.flatMap(metric=>{
+  if(!Number.isFinite(metric.value)||!Number.isFinite(metric.ideal))return [];
+  const scale=Math.abs(metric.ideal)||180;
+  return [Math.max(0,Math.min(100,100-Math.abs(metric.value-metric.ideal)/scale*100))];
+ });
 }

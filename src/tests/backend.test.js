@@ -13,8 +13,8 @@ test('profile and summary validation reject invalid input',()=>{
  assert.equal(validateProfile({version:3,measurements:{'unknown:left':{values:{knee:90},measuredAt:new Date().toISOString()}}}),false);
  assert.equal(validateProfile({version:3,measurements:{'squat:left':{values:{knee:200},measuredAt:new Date().toISOString()}}}),false);
  assert.equal(validPractice({routineId:'fake'}),false);
- const sample={id:randomUUID(),routineId:'concentration',holdSeconds:15,completed:false,poses:[{poseId:'tadasana',side:'both',status:'completed',trackedSeconds:20,inRangeSeconds:15}]};assert.equal(validPractice(sample),false);
- sample.poses[0].poseId='vrikshasana';assert.equal(validPractice(sample),false);sample.poses[0].side='left';assert.equal(validPractice(sample),true);
+ const sample={id:randomUUID(),routineId:'concentration',holdSeconds:15,completed:false,poses:[{poseId:'tadasana',side:'both',status:'completed',trackedSeconds:20,inRangeSeconds:25}]};assert.equal(validPractice(sample),false);
+ sample.poses[0].poseId='vrikshasana';assert.equal(validPractice(sample),false);sample.poses[0].side='left';sample.poses[0].inRangeSeconds=15;sample.routineAccuracy=88.4;sample.poses[0].accuracy=82;sample.poses[0].scoredSeconds=15;sample.poses[0].accuracyCoverage=100;assert.equal(validPractice(sample),true);sample.poses[0].accuracy=101;assert.equal(validPractice(sample),false);
 });
 test('accounts, authentication, per-user ownership and persisted records',async()=>{
  const dir=mkdtempSync(join(tmpdir(),'yogkinetix-test-'));const path=join(dir,'test.sqlite');let store=openStore(path);

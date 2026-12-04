@@ -20,7 +20,7 @@ export function useCamera(onFrame,{loadReferences=true}={}){
    for(const pose of loadReferences?Object.values(POSES):[]){
     if(conflictingReferences.has(pose.id)||pose.id==='makarasana')continue;
     try{const image=new Image();image.src=poseImage(pose);await image.decode();const result=detector.detect(image);const lm=result.landmarks?.[0];
-     if(lm){const view=FRONT_POSES.has(pose.id)?'front':'side';let f=extractFeatures(lm,image.naturalWidth,image.naturalHeight,view,'left');if(f.error&&view==='side')f=extractFeatures(lm,image.naturalWidth,image.naturalHeight,view,'right');if(!f.error)references.current[pose.id]=f;}
+     if(lm){const view=FRONT_POSES.has(pose.id)?'front':'side';let f=extractFeatures(lm,image.naturalWidth,image.naturalHeight,view,'left',pose.id);if(f.error&&view==='side')f=extractFeatures(lm,image.naturalWidth,image.naturalHeight,view,'right',pose.id);if(!f.error)references.current[pose.id]=f;}
     }catch{/* Rules remain available when an illustration cannot be detected reliably. */}
    }
    if(disposed.current){detector.close();return;}
