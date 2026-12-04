@@ -203,3 +203,13 @@ export function evaluate(pose,features,profile,activeSide='left'){
  const failed=metrics.find(m=>!m.ok),inRange=metrics.length>0&&!failed;
  return {inRange,metrics,cue:failed?.cue|| (inRange?'Your visible alignment is in range. Breathe naturally and hold comfortably.':'Hold still for a reliable measurement.'),coverage:'Visible alignment only. Floor contact, palm position, spinal curvature, pain and comfort are not fully measurable.'};
 }
+// Accuracy deliberately uses textbook ideals, never the user's comfortable-range target.
+// An ideal of zero cannot be the denominator in the supplied proportional formula, so it
+// uses the full possible interior-angle range as its fixed reference scale instead.
+export function accuracyScores(metrics){
+ return metrics.flatMap(metric=>{
+  if(!Number.isFinite(metric.value)||!Number.isFinite(metric.ideal))return [];
+  const scale=Math.abs(metric.ideal)||180;
+  return [Math.max(0,Math.min(100,100-Math.abs(metric.value-metric.ideal)/scale*100))];
+ });
+}
