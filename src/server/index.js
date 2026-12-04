@@ -27,6 +27,7 @@ server.on('error',error=>{
  store.close();
  process.exitCode=1;
 });
-server.listen(port,'127.0.0.1',()=>console.log('YogKinetix API listening at http://127.0.0.1:'+server.address().port));
+// Bind to every network interface so Render can route public HTTPS traffic to this service.
+server.listen(port,'0.0.0.0',()=>console.log('YogKinetix API listening on port '+server.address().port));
 function close(){server.close(()=>{store.close();process.exit(0);});}
 process.on('SIGTERM',close);process.on('SIGINT',close);
