@@ -13,8 +13,8 @@ test('profile and summary validation reject invalid input',()=>{
  assert.equal(validateProfile({version:3,measurements:{'unknown:left':{values:{knee:90},measuredAt:new Date().toISOString()}}}),false);
  assert.equal(validateProfile({version:3,measurements:{'squat:left':{values:{knee:200},measuredAt:new Date().toISOString()}}}),false);
  assert.equal(validPractice({routineId:'fake'}),false);
- const sample={id:randomUUID(),routineId:'concentration',holdSeconds:15,completed:false,poses:[{poseId:'tadasana',side:'both',status:'completed',trackedSeconds:20,inRangeSeconds:25}]};assert.equal(validPractice(sample),false);
- sample.poses[0].poseId='vrikshasana';assert.equal(validPractice(sample),false);sample.poses[0].side='left';sample.poses[0].inRangeSeconds=15;sample.routineAccuracy=88.4;sample.poses[0].accuracy=82;sample.poses[0].scoredSeconds=15;sample.poses[0].accuracyCoverage=100;assert.equal(validPractice(sample),true);sample.poses[0].accuracy=101;assert.equal(validPractice(sample),false);
+ const sample={id:randomUUID(),routineId:'concentration',routineAccuracy:88.4,poses:[{poseId:'vrikshasana',status:'scored',accuracy:82},{poseId:'vajrasana',status:'scored',accuracy:85},{poseId:'tadasana',status:'scored',accuracy:90},{poseId:'trikonasana',status:'skipped',accuracy:null},{poseId:'hastottanasana',status:'unscored',accuracy:null}]};assert.equal(validPractice(sample),true);
+ sample.poses[0].accuracy=101;assert.equal(validPractice(sample),false);sample.poses[0].accuracy=82;sample.poses.pop();assert.equal(validPractice(sample),false);
 });
 test('accounts, authentication, per-user ownership and persisted records',async()=>{
  const dir=mkdtempSync(join(tmpdir(),'yogkinetix-test-'));const path=join(dir,'test.sqlite');let store=openStore(path);
@@ -26,7 +26,7 @@ test('accounts, authentication, per-user ownership and persisted records',async(
   await assert.rejects(()=>store.signup('alice@example.test','Other','sample-password-789'),/already exists/);
   const token=store.createSession(alice.id);assert.equal(store.user(token).id,alice.id);store.logout(token);assert.equal(store.user(token),null);
   const p={version:3,measurements:{'squat:left':{values:{hip:90,knee:40},measuredAt:new Date().toISOString()}}};store.saveProfile(alice.id,p);assert.deepEqual(store.profile(bob.id).measurements,{});
-  const entry={id:randomUUID(),routineId:'concentration',holdSeconds:15,completed:false,poses:[{poseId:'vajrasana',side:'both',status:'completed',trackedSeconds:20,inRangeSeconds:15}]};store.savePractice(alice.id,entry);store.savePractice(alice.id,entry);assert.equal(store.history(alice.id).length,1);assert.equal(store.history(bob.id).length,0);assert.throws(()=>store.savePractice(bob.id,entry),/Invalid session/);
+  const entry={id:randomUUID(),routineId:'concentration',routineAccuracy:88,poses:[{poseId:'vrikshasana',status:'scored',accuracy:82},{poseId:'vajrasana',status:'scored',accuracy:85},{poseId:'tadasana',status:'scored',accuracy:90},{poseId:'trikonasana',status:'skipped',accuracy:null},{poseId:'hastottanasana',status:'unscored',accuracy:null}]};store.savePractice(alice.id,entry);store.savePractice(alice.id,entry);assert.equal(store.history(alice.id).length,1);assert.equal(store.history(bob.id).length,0);assert.throws(()=>store.savePractice(bob.id,entry),/Invalid session/);
   store.close();store=openStore(path);assert.deepEqual(store.profile(alice.id),p);assert.equal(store.history(alice.id)[0].id,entry.id);
  }finally{store.close();rmSync(dir,{recursive:true,force:true});}
 });

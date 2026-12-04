@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {ROUTINES,POSES,calibrationPlan,routineQueue,eligibleQueue} from '../routines.js';
-import {recognize,evaluate,personalTarget,stableSample,extractFeatures,referenceDistance,calibrationShape,accuracyScores} from '../evaluation.js';
+import {recognize,evaluate,personalTarget,stableSample,extractFeatures,referenceDistance,calibrationShape,accuracyScores,accuracyFeedbackSignals} from '../evaluation.js';
 import {initialSession,advanceSession,finishEntry,poseAccuracySummary} from '../session-machine.js';
 const poseFeatures=(changes={},otherChanges={})=>{const f={shoulder:180,elbow:180,hip:180,knee:180,torsoTilt:0,torsoElevation:90,legElevation:90,upright:true,wristToFace:1,wristToAnkle:2,ankleToOtherHip:1,wristAboveShoulder:true,heelAboveToe:.08,...changes};return {selected:f,bySide:{left:f,right:{...f,...otherChanges}},side:'left',view:'side',armSeparation:180};};
 const profileFor=entries=>({version:3,measurements:Object.fromEntries(entries.map(([key,values])=>[key,{values,measuredAt:new Date().toISOString()}]))});
@@ -73,15 +73,23 @@ test('accuracy uses ideal angles, clamps at zero, and requires half of a complet
  s=advanceSession(s,5,{visible:true,recognized:true,inRange:true,accuracyScores:[60,100]});
  assert.equal(s.results[0].accuracy,85);
 });
+test('pose feedback is collected during the hold and only reports persistent meaningful deviations',()=>{
+ const signals=accuracyFeedbackSignals([{label:'shoulder',value:140,ideal:180},{label:'elbow',value:176,ideal:180}]);
+ assert.deepEqual(signals.map(signal=>signal.message),['Try raising your arms more.']);
+ let s={...initialSession([{poseId:'tadasana',side:'both'}],10),phase:'hold',remaining:10};
+ s=advanceSession(s,10,{visible:true,recognized:true,inRange:false,accuracyScores:[70],feedbackSignals:signals});
+ assert.deepEqual(s.results[0].feedback,['Try raising your arms more.']);
+});
 test('routine accuracy equally weights complete poses and excludes skipped or unscored poses',()=>{
  const queue=[{poseId:'vrikshasana',side:'left'},{poseId:'vrikshasana',side:'right'},{poseId:'tadasana',side:'both'},{poseId:'vajrasana',side:'both'}];
  const results=[
-  {poseId:'vrikshasana',side:'left',status:'completed',accuracy:80},{poseId:'vrikshasana',side:'right',status:'completed',accuracy:100},
+  {poseId:'vrikshasana',side:'left',status:'completed',accuracy:80,feedback:['Try raising your left arm more.']},{poseId:'vrikshasana',side:'right',status:'completed',accuracy:100,feedback:['Try raising your right arm more.']},
   {poseId:'tadasana',side:'both',status:'skipped',accuracy:null},{poseId:'vajrasana',side:'both',status:'completed',accuracy:null}
  ];
  const summary=poseAccuracySummary(queue,results);
  assert.deepEqual(summary.poses.map(p=>[p.poseId,p.status,p.accuracy]),[['vrikshasana','scored',90],['tadasana','skipped',null],['vajrasana','unscored',null]]);
  assert.equal(summary.accuracy,90);
+ assert.deepEqual(summary.poses[0].feedback,['Try raising your left arm more.','Try raising your right arm more.']);
 });
 
 test('aspect correction preserves pixel-space joint geometry',()=>{
