@@ -54,11 +54,11 @@ test('countdowns are 5-second preparation and 15-second rest with automatic next
  s=advanceSession(s,15);assert.equal(s.index,1);assert.equal(s.phase,'prepare');assert.equal(s.remaining,5);
  s=finishEntry(s);s=advanceSession(s,15);assert.equal(s.phase,'done');
 });
-test('wrong shape, tracking loss, bad alignment and pause do not consume a hold',()=>{
+test('wrong shape, tracking loss and pause do not consume a hold, but alignment feedback does not block it',()=>{
  let s={...initialSession([{poseId:'tadasana',side:'both'}],15),phase:'hold',remaining:15};
  s=advanceSession(s,.5,{visible:false});assert.equal(s.remaining,15);
  s=advanceSession(s,.5,{visible:true,recognized:false});assert.equal(s.remaining,15);
- s=advanceSession(s,.5,{visible:true,recognized:true,inRange:false});assert.equal(s.remaining,15);
+ s=advanceSession(s,.5,{visible:true,recognized:true,inRange:false});assert.equal(s.remaining,14.5);
  const paused={...s,paused:true};assert.equal(advanceSession(paused,10,{visible:true,recognized:true,inRange:true}),paused);
  s=advanceSession(s,2,{visible:false});assert.equal(s.phase,'recognize');
 });

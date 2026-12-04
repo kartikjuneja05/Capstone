@@ -18,7 +18,10 @@ export function advanceSession(state,dt,observation={}){
   if(!observation.recognized){s.wrongSeconds+=dt;if(s.wrongSeconds>=1.5){s.phase='recognize';s.recognizedSeconds=0;}return s;}
   s.wrongSeconds=0;s.trackedSeconds+=dt;
   if(Array.isArray(observation.accuracyScores)&&observation.accuracyScores.length){s.accuracyTotal+=observation.accuracyScores.reduce((sum,score)=>sum+score,0);s.accuracySamples+=observation.accuracyScores.length;s.scoredSeconds+=dt;}
-  if(observation.inRange){s.inRangeSeconds+=dt;s.remaining=Math.max(0,s.remaining-dt);}
+  if(observation.inRange)s.inRangeSeconds+=dt;
+  // A recognized, reliably tracked pose completes its timed hold even while feedback
+  // identifies alignment differences. ROM targets inform feedback and accuracy only.
+  s.remaining=Math.max(0,s.remaining-dt);
   if(s.remaining===0)return finishEntry(s,'completed');
  }
  return s;
