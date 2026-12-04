@@ -213,3 +213,24 @@ export function accuracyScores(metrics){
   return [Math.max(0,Math.min(100,100-Math.abs(metric.value-metric.ideal)/scale*100))];
  });
 }
+function feedbackText(label,ideal,value){
+ const lower=label.toLowerCase(),side=lower.startsWith('left ')?'left ':lower.startsWith('right ')?'right ':'';
+ const direction=value<ideal?'increase':'decrease';
+ if(lower.includes('shoulder'))return ideal===0?'Try relaxing your arms closer to your sides.':direction==='increase'?`Try raising your ${side}arm${side?'':'s'} more.`:`Try lowering your ${side}arm${side?'':'s'} slightly.`;
+ if(lower.includes('elbow'))return direction==='increase'?`Try straightening your ${side}elbow${side?'':'s'} more.`:`Try bending your ${side}elbow${side?'':'s'} slightly.`;
+ if(lower.includes('knee'))return direction==='increase'?`Try straightening your ${side}knee${side?'':'s'} more.`:`Try bending your ${side}knee${side?'':'s'} slightly.`;
+ if(lower.includes('hip'))return ideal===180&&direction==='increase'?'Try bringing your torso more upright.':'Try adjusting your hip angle closer to the reference position.';
+ if(lower.includes('torsotilt'))return 'Try keeping your torso more upright.';
+ if(lower.includes('torsoelevation'))return direction==='increase'?'Try lifting your torso more.':'Try lowering your torso slightly.';
+ if(lower.includes('legelevation'))return direction==='increase'?'Try raising your legs more.':'Try lowering your legs slightly.';
+ if(lower.includes('arm separation'))return direction==='increase'?'Try extending your arms farther apart.':'Try bringing your arms slightly closer together.';
+ return 'Try adjusting this joint closer to the reference position.';
+}
+export function accuracyFeedbackSignals(metrics){
+ return metrics.flatMap(metric=>{
+  if(!Number.isFinite(metric.value)||!Number.isFinite(metric.ideal))return [];
+  const difference=Math.abs(metric.value-metric.ideal),tolerance=metric.label==='Arm separation'?20:/torso/i.test(metric.label)?10:8;
+  if(difference<=tolerance)return [];
+  return [{id:`${metric.label}:${metric.value<metric.ideal?'increase':'decrease'}`,message:feedbackText(metric.label,metric.ideal,metric.value),difference,tolerance}];
+ });
+}
